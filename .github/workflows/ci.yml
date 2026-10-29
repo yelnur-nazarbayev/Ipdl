@@ -30,7 +30,7 @@ jobs:
       IPDL_TEST_DATABASE_URL: postgresql+asyncpg://ipdl:ipdl-ci@localhost:5432/ipdl_test
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.23"
           enable-cache: true
