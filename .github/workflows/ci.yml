@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (ruff · mypy · pytest)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17.11-alpine
+        env:
+          POSTGRES_USER: ipdl
+          POSTGRES_PASSWORD: ipdl-ci
+          POSTGRES_DB: ipdl_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ipdl" --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      IPDL_TEST_DATABASE_URL: postgresql+asyncpg://ipdl:ipdl-ci@localhost:5432/ipdl_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.23"
+          enable-cache: true
+      - name: System libraries for WeasyPrint (PDF export)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check --output-format=github .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Mypy (strict)
+        run: uv run mypy
+      - name: Methodology files
+        run: uv run ipdl methodology
+      - name: Migrations are in sync with models
+        env:
+          IPDL_DB__URL: postgresql+asyncpg://ipdl:ipdl-ci@localhost:5432/ipdl_test
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run alembic downgrade base
+      - name: Dependency audit (pip-audit)
+        run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project > requirements.audit.txt
+          uvx pip-audit -r requirements.audit.txt --progress-spinner off
+      - name: Tests (+ PostgreSQL integration)
+        run: uv run pytest --cov --cov-report=xml
+
+  frontend:
+    name: Frontend (lint · typecheck · test · build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json  # версия pnpm — из поля packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-24.04
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: ipdl/api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          push: false
+          tags: ipdl/web:ci
