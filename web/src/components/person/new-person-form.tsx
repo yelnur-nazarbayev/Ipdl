@@ -27,7 +27,8 @@ export function NewPersonForm() {
   const [citizenship, setCitizenship] = useState("");
   const [context, setContext] = useState("");
   const [touched, setTouched] = useState(false);
-  const [suggestion, setSuggestion] = useState<{ name: string; source: string | null } | null>(null);
+  const [suggestions, setSuggestions] = useState<{ name: string; source_url: string }[]>([]);
+  const [checkedName, setCheckedName] = useState("");
   const [checking, setChecking] = useState(false);
   const nameError = touched && fullName.trim().length < 3 ? t("newPerson.fullNameRequired") : null;
 
@@ -50,12 +51,13 @@ export function NewPersonForm() {
     event.preventDefault();
     setTouched(true);
     if (fullName.trim().length < 3) return;
-    if (!suggestion) {
+    if (checkedName !== fullName.trim()) {
       setChecking(true);
       try {
         const result = await suggestPersonName(fullName.trim());
-        if (result.suggestion) {
-          setSuggestion({ name: result.suggestion, source: result.source_url });
+        setCheckedName(fullName.trim());
+        if (result.candidates.length) {
+          setSuggestions(result.candidates);
           return;
         }
       } catch {
@@ -99,19 +101,23 @@ export function NewPersonForm() {
             autoComplete="off"
             aria-invalid={nameError ? true : undefined}
             aria-describedby={nameError ? "full-name-error" : "full-name-hint"}
-            onChange={(e) => { setFullName(e.target.value); setSuggestion(null); }}
+            onChange={(e) => { setFullName(e.target.value); setSuggestions([]); setCheckedName(""); }}
             onBlur={() => setTouched(true)}
             autoFocus
           />
         </Field>
-        {suggestion && (
+        {suggestions.length > 0 && (
           <Alert tone="info">
-            <p>{t("newPerson.didYouMean", { name: suggestion.name })}</p>
-            {suggestion.source && <a href={suggestion.source} target="_blank" rel="noopener noreferrer" className="underline">{t("newPerson.source")}</a>}
-            <div className="mt-2 flex gap-2">
-              <Button type="button" onClick={() => { setFullName(suggestion.name); setSuggestion(null); mutation.mutate(suggestion.name); }}>
-                {t("newPerson.useSuggested")}
-              </Button>
+            <p>{t("newPerson.choosePerson")}</p>
+            <div className="mt-2 flex flex-col gap-2">
+              {suggestions.map((candidate) => (
+                <div key={candidate.name} className="flex items-center gap-2">
+                  <Button type="button" variant="secondary" onClick={() => { setFullName(candidate.name); setSuggestions([]); mutation.mutate(candidate.name); }}>
+                    {candidate.name}
+                  </Button>
+                  <a href={candidate.source_url} target="_blank" rel="noopener noreferrer" className="text-sm underline">{t("newPerson.source")}</a>
+                </div>
+              ))}
               <Button type="button" variant="secondary" onClick={() => mutation.mutate()}>
                 {t("newPerson.keepEntered")}
               </Button>
@@ -172,7 +178,7 @@ export function NewPersonForm() {
         {mutation.isError && <Alert tone="error">{errorMessage(mutation.error, t)}</Alert>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-sm text-xs text-fg-muted">{t("newPerson.notice")}</p>
-          <Button type="submit" size="lg" disabled={mutation.isPending || checking || Boolean(suggestion)}>
+          <Button type="submit" size="lg" disabled={mutation.isPending || checking || suggestions.length > 0}>
             <Search aria-hidden />
             {mutation.isPending || checking ? t("newPerson.submitting") : t("newPerson.submit")}
           </Button>

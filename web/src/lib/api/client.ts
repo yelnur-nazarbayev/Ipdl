@@ -158,8 +158,8 @@ export interface PersonInput {
 
 export const createPerson = (input: PersonInput, build = true): Promise<PersonSummary> =>
   request("/persons", personSummarySchema, "POST", { ...input, build });
-export const suggestPersonName = (name: string): Promise<{ suggestion: string | null; source_url: string | null }> =>
-  request(`/persons/name-suggestion${query({ name })}`, z.object({ suggestion: z.string().nullable(), source_url: z.string().nullable() }));
+export const suggestPersonName = (name: string): Promise<{ suggestion: string | null; source_url: string | null; candidates: { name: string; source_url: string }[] }> =>
+  request(`/persons/name-suggestion${query({ name })}`, z.object({ suggestion: z.string().nullable(), source_url: z.string().nullable(), candidates: z.array(z.object({ name: z.string(), source_url: z.string() })) }));
 export const getPerson = (personId: string): Promise<PersonDetail> =>
   request(`/persons/${id(personId)}`, personDetailSchema);
 export const updatePerson = (

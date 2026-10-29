@@ -271,6 +271,7 @@
     "contextHint": "Company, position or country — added to search queries.",
     "submit": "Start check",
     "didYouMean": "Did you mean “{name}”?",
+    "choosePerson": "Similar people found. Choose the right person before searching, or keep the entered name.",
     "source": "Name source",
     "useSuggested": "Yes, correct it",
     "keepEntered": "No, search as entered",

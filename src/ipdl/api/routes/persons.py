@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request, Response
@@ -50,7 +51,7 @@ from ipdl.db.models import Portrait as PortraitRow
 from ipdl.logs import get_logger
 from ipdl.names.match import fold
 from ipdl.report.render import render_docx, render_pdf
-from ipdl.search.collect import domain_of, name_forms
+from ipdl.search.collect import domain_of, mentions, name_forms
 from ipdl.search.searxng import SearchError, SearxngClient
 
 log = get_logger(__name__)
@@ -64,17 +65,18 @@ async def name_suggestion(
     _user: Editor,
     state: State,
     name: Annotated[str, Query(min_length=3, max_length=200)],
-) -> dict[str, str | None]:
+) -> dict[str, Any]:
     """Короткая проверка написания до создания задания на поиск."""
     subject = Subject(full_name=name.strip())
     client = SearxngClient(state.settings.search)
     try:
         page = await client.search(subject.full_name)
     except SearchError:
-        return {"suggestion": None, "source_url": None}
+        return {"suggestion": None, "source_url": None, "candidates": []}
     finally:
         await client.aclose()
     forms = name_forms(subject)
+    candidates: list[dict[str, str]] = []
     for hit in page.hits:
         source = Source(
             id="preview",
@@ -84,9 +86,26 @@ async def name_suggestion(
             kind=SourceKind.REFERENCE,
             retrieved_at=datetime.now(UTC),
         )
-        if corrected := _corrected_name(source, forms):
-            return {"suggestion": corrected, "source_url": hit.url}
-    return {"suggestion": None, "source_url": None}
+        title = re.split(r"\s+[—–-]\s+", hit.title, maxsplit=1)[0].strip()
+        if source.domain in {"ru.wikipedia.org", "en.wikipedia.org", "ruwiki.ru"}:
+            if "," in title:
+                surname, rest = (part.strip() for part in title.split(",", 1))
+                title = f"{rest} {surname}"
+            if (
+                2 <= len(title.split()) <= 4
+                and mentions(title, forms) >= 2
+                and all(item["name"] != title for item in candidates)
+            ):
+                candidates.append({"name": title, "source_url": hit.url})
+        elif corrected := _corrected_name(source, forms):
+            if all(item["name"] != corrected for item in candidates):
+                candidates.append({"name": corrected, "source_url": hit.url})
+    first = candidates[0] if candidates else None
+    return {
+        "suggestion": first["name"] if first else None,
+        "source_url": first["source_url"] if first else None,
+        "candidates": candidates[:5],
+    }
 
 
 @router.get("/persons")
