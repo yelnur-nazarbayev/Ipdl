@@ -187,7 +187,7 @@ async def test_expand_keeps_old_facts_and_analyzes_only_new_sources(settings: Se
                 ),
                 Candidate(
                     url=fresh_url,
-                    title="Новая страница",
+                    title="Иванов Пётр Сергеевич — новая страница",
                     snippet="",
                     domain="fresh.example.test",
                     kind=SourceKind.MEDIA,

@@ -205,6 +205,29 @@ def mentions(text: str, forms: NameForms) -> int:
     )
 
 
+def full_name_matches(text: str, subject: Subject) -> bool:
+    """Все части ФИО должны встретиться рядом, без нечёткого сравнения."""
+
+    def tokens(value: str) -> list[str]:
+        normalized = unicodedata.normalize(
+            "NFC", _STRESS.sub("", unicodedata.normalize("NFD", value))
+        )
+        return [_stem(word) for word in re.findall(r"[^\W\d_]+", normalized.lower())]
+
+    names = [subject.full_name]
+    if subject.latin_name and len(tokens(subject.latin_name)) == len(tokens(subject.full_name)):
+        names.append(subject.latin_name)
+    words = tokens(text)
+    for name in names:
+        needed = tokens(name)
+        if len(needed) < 2:
+            continue
+        for i in range(len(words)):
+            if all(part in words[i : i + len(needed) + 3] for part in needed):
+                return True
+    return False
+
+
 def normalize_url(url: str) -> str:
     parts = urlsplit(url.strip())
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not _TRACKING_PARAMS.match(k)])

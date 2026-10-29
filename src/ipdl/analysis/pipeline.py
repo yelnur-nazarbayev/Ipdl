@@ -49,6 +49,7 @@ from ipdl.search.collect import (
     QueryPlan,
     QueryTemplate,
     collect,
+    full_name_matches,
     mentions,
     name_forms,
     normalize_url,
@@ -114,6 +115,7 @@ class _Run:
     forms: NameForms
     now: datetime
     warnings: list[str] = field(default_factory=list)
+    rejected: set[str] = field(default_factory=set)
 
     async def step(self, stage: Stage, done: int, total: int) -> None:
         low, high = _SPAN[stage]
@@ -124,7 +126,7 @@ async def _no_progress(_stage: Stage, _percent: int) -> None:
     return None
 
 
-async def build_portrait(
+async def build_portrait(  # noqa: PLR0915
     subject: Subject, deps: Deps, progress: Progress | None = None, *, base: Portrait | None = None
 ) -> Portrait:
     started = time.perf_counter()
@@ -152,6 +154,14 @@ async def build_portrait(
     )
     new_sources = [_source(offset + i, c, run.now) for i, c in enumerate(candidates)]
     texts = await _fetch(run, new_sources)
+    new_sources = [
+        source
+        for source in new_sources
+        if source.id not in run.rejected
+        and (source.id in texts or full_name_matches(f"{source.title} {source.snippet}", subject))
+    ]
+    if candidates and not new_sources:
+        run.warnings.append("Источники исключены: полное ФИО не совпало.")
     lists, matches = await _screen_subject(run)
     facts, llm_used = await _extract(run, new_sources, texts)
 
@@ -396,6 +406,10 @@ async def _fetch(run: _Run, sources: Sequence[Source]) -> dict[str, _Text]:
         await run.step(Stage.FETCH, done, len(to_fetch))
         if body is None:
             return
+        if not full_name_matches(f"{body.title}\n{body.text}", run.subject):
+            run.rejected.add(source.id)
+            log.info("source_name_mismatch", source=source.id, url=source.url)
+            return
         passages = relevant_passages(body.text, run.forms, settings.max_chars_per_source)
         if passages:
             source.fetched = True
@@ -437,7 +451,7 @@ async def _extract(
         run.warnings.append("ИИ-анализ источников отключён: факты не извлечены.")
         await run.step(Stage.EXTRACT, 1, 1)
         return [], False
-    chosen = _choose_for_llm(sources, texts, run.deps.settings.llm.max_sources)
+    chosen = _choose_for_llm(sources, texts, run.deps.settings.llm.max_sources, run.subject)
     extra = f"Уточнение аналитика: {run.subject.context}" if run.subject.context else ""
     if run.subject.birth_date:
         extra += f"\nДата рождения по данным аналитика: {run.subject.birth_date.isoformat()}"
@@ -529,7 +543,7 @@ _MAX_PER_DOMAIN = 2
 
 
 def _choose_for_llm(
-    sources: Sequence[Source], texts: dict[str, _Text], limit: int
+    sources: Sequence[Source], texts: dict[str, _Text], limit: int, subject: Subject
 ) -> list[tuple[Source, _Text]]:
     """Источники для модели: по релевантности, но с разнообразием.
 
@@ -541,7 +555,11 @@ def _choose_for_llm(
     candidates: list[tuple[Source, _Text]] = []
     for source in sources:
         body = texts.get(source.id)
-        if body is None and len(source.snippet) >= 120:
+        if (
+            body is None
+            and len(source.snippet) >= 120
+            and full_name_matches(f"{source.title} {source.snippet}", subject)
+        ):
             body = _Text(title=source.title, text=f"{source.title}\n{source.snippet}")
         if body is not None:
             candidates.append((source, body))

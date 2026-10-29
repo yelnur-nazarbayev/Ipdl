@@ -21,6 +21,7 @@ from ipdl.search.collect import (
     classify_domain,
     collect,
     domain_of,
+    full_name_matches,
     mentions,
     name_forms,
     normalize_url,
@@ -54,6 +55,15 @@ def test_mentions_allow_one_typo_in_each_long_name_part() -> None:
     forms = name_forms(Subject(full_name="Михайил Ламтадзе"))
     assert mentions("Михаил Ломтадзе — глава Kaspi.kz", forms) == 2
     assert mentions("Михаил Иванов — глава Kaspi.kz", forms) == 1
+
+
+def test_full_name_requires_every_part_without_typos() -> None:
+    subject = Subject(full_name="Иванов Пётр Сергеевич")
+    assert full_name_matches("Пётр Сергеевич Иванов назначен министром", subject)
+    assert full_name_matches("Иванова Петра Сергеевича назначили", subject)
+    assert not full_name_matches("Пётр Иванов назначен министром", subject)
+    assert not full_name_matches("Иванов Павел Сергеевич назначен министром", subject)
+    assert not full_name_matches("Иванов Пётр Сергеевч назначен министром", subject)
 
 
 def test_build_queries_skip_missing_values() -> None:
