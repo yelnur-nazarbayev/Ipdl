@@ -3,7 +3,7 @@
 
 ARG PYTHON_IMAGE=python:3.12.14-slim-trixie
 
-FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
 
 # ---------------------------------------------------------------- зависимости и пакет
 FROM ${PYTHON_IMAGE} AS builder
